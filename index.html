@@ -222,7 +222,7 @@ html.bhlock,html.bhlock body{overflow:hidden;height:100%}
 <div id="bh" role="dialog" aria-label="序章">
   <canvas id="bhc"></canvas>
   <div class="bh-ui"><div class="bh-t">王阳 · 在线简历</div><div class="bh-h">滚动或点击，坠入</div></div>
-  <div class="bh-tr"><button id="bhsnd" type="button">🔊 音效</button><button id="bhskip" type="button">跳过 ›</button></div>
+  <div class="bh-tr"><button id="bhfx" type="button">FX ON</button><button id="bhsnd" type="button">🔊 音效</button><button id="bhskip" type="button">跳过 ›</button></div>
 </div>
 <div id="bhflash"></div>
 <script>try{if(location.search.indexOf('nobh')>=0||sessionStorage.getItem('bh')==='1'||matchMedia('(prefers-reduced-motion: reduce)').matches){document.getElementById('bh').remove();}else{document.documentElement.classList.add('bhlock');}}catch(e){}</script>
@@ -546,140 +546,179 @@ addEventListener('hashchange', route); route();
   const mark = () => { try { sessionStorage.setItem('bh', '1'); } catch (e) {} };
   const DBG = qs.has('bhf') ? { t: parseFloat(qs.get('bht') || '3'), f: parseFloat(qs.get('bhf') || '0') } : null;
   let gl = null;
-  try { gl = cv.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' }); } catch (e) {}
+  try { gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }); } catch (e) {}
   if (!gl) { ov.remove(); unlock(); return; }
   const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const FS = `
 precision highp float;
 uniform vec2 uRes; uniform float uTime; uniform float uFall; uniform vec2 uMouse; uniform float uIntro;
-#define STEPS 200
-float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
-vec3 hash32(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));p3+=dot(p3,p3.yxz+33.33);return fract((p3.xxy+p3.yzz)*p3.zyx);}
-float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  float a=hash12(i),b=hash12(i+vec2(1,0)),c=hash12(i+vec2(0,1)),d=hash12(i+vec2(1,1));
-  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
-float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return s;}
+
+float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec3 hash32(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yxz+33.33); return fract((p3.xxy+p3.yzz)*p3.zyx); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  float a=hash12(i), b=hash12(i+vec2(1.,0.)), c=hash12(i+vec2(0.,1.)), d=hash12(i+vec2(1.,1.));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+float fbm2(vec2 p){ float s=0., a=.5; for(int i=0;i<3;i++){ s+=a*noise(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
+float fbmSharp(vec2 p){
+  float s=0., a=.5, w=0.;
+  for(int i=0;i<5;i++){ float n=noise(p); float r=1.-abs(2.*n-1.); s+=a*r*r; w+=a; p=p*2.07+vec2(13.1,7.7); a*=.52; }
+  float g=noise(p*1.9)*.22;
+  return clamp(s/w+g, 0., 1.);
+}
+vec3 ramp(float t){
+  vec3 c0=vec3(.11,.027,.004), c1=vec3(.741,.259,.043), c2=vec3(1.,.569,.188), c3=vec3(1.,.859,.6), c4=vec3(1.,.992,.96);
+  t=clamp(t,0.,1.);
+  vec3 c=mix(c0,c1,smoothstep(0.,.24,t));
+  c=mix(c,c2,smoothstep(.2,.5,t));
+  c=mix(c,c3,smoothstep(.45,.78,t));
+  c=mix(c,c4,smoothstep(.76,1.,t));
+  return pow(c,vec3(2.2));
+}
 vec3 starLayer(vec3 d, float scale, float dens){
   vec2 sph=vec2(atan(d.z,d.x), asin(clamp(d.y,-1.,1.)));
-  vec2 uv=sph*scale;
-  vec2 id=floor(uv); vec2 f=fract(uv);
+  vec2 uv=sph*scale; vec2 id=floor(uv), f=fract(uv);
   vec3 col=vec3(0.);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     vec2 g=id+vec2(float(x),float(y));
     vec3 h=hash32(g+scale*13.7);
     if(h.z>dens) continue;
-    vec2 c=vec2(h.x,h.y);
-    float dist=length(f-vec2(float(x),float(y))-c);
-    float b=.0018/(dist*dist+0.00012);
+    float dist=length(f-vec2(float(x),float(y))-vec2(h.x,h.y));
+    float b=.00085/(dist*dist+0.000055);
     b*=.55+.45*sin(uTime*(1.+h.z*3.)+h.x*40.);
-    vec3 tint=mix(vec3(.75,.85,1.),vec3(1.,.9,.8),h.y);
-    col+=tint*b*step(.35,h.x);
+    col+=mix(vec3(.72,.82,1.),vec3(1.,.92,.82),h.y)*b*step(.35,h.x);
   }
   return col;
 }
-vec3 stars(vec3 d){
-  vec3 c=vec3(0.);
-  c+=starLayer(d, 26., .28)*0.9;
-  c+=starLayer(d, 55., .22)*0.55;
-  float n=fbm(d.xz*2.2+d.y*1.7);
-  c+=vec3(.05,.07,.13)*pow(n,3.0)*.35;
+vec3 bgStars(vec3 d){
+  vec3 c=starLayer(d,44.,.11)+starLayer(d,92.,.085)*.6;
+  float band=exp(-pow(dot(d,normalize(vec3(.35,.8,.45)))/.28,2.));
+  float dust=fbm2(d.xz*3.+d.y*2.);
+  c+=vec3(.045,.05,.07)*band*(.35+.65*dust)*.55;
   return c;
 }
-vec3 diskColor(float rad, float phi, float t, vec3 q, vec3 ro){
-  float inner=2.6, outer=10.0;
-  float x=(rad-inner)/(outer-inner);
-  if(x<0.||x>1.) return vec3(0.);
-  float edge=smoothstep(0.,.035,x)*smoothstep(1.,.55,x);
-  float omega=2.6/pow(rad,1.5);
-  float a=phi+t*omega*1.6;
-  // smooth long streaks (gaussian-ish bands) + slow variation
-  float s1=fbm(vec2(a*1.1, rad*.9)+vec2(0.,t*.02));
-  float s2=fbm(vec2(a*2.4-rad*.8, rad*2.2)+11.7);
-  float streak=smoothstep(.28,.78,s1*.75+s2*.35);
-  float dens=(.55+.75*streak);
-  // radial falloff: hot inner edge fading outward
-  float prof=exp(-x*2.2)*(1.-x*.3);
-  float stri=.80+.20*noise(vec2(rad*3.4+s1*2.0, a*.55));
-  vec3 hot=vec3(1.0,.96,.88), mid=vec3(1.0,.60,.26), cold=vec3(.60,.22,.08);
-  vec3 c=mix(hot,mid,smoothstep(0.,.30,x));
-  c=mix(c,cold,smoothstep(.28,.9,x));
-  // mild doppler
-  vec3 tangent=normalize(vec3(-q.z,0.,q.x));
-  float d=dot(tangent,normalize(ro-q));
-  float boost=1.0+.30*d;
-  c*=boost;
-  return c*dens*prof*edge*stri*3.3;
+vec3 diskShade(float rad, float phi, vec3 vdir, vec3 rd, float t, out float alpha){
+  float x=(rad-1.78)/(18.8-1.78);
+  float edge=smoothstep(0.,.035,x)*smoothstep(1.,.72,x);
+  float omega=1.9/pow(rad,1.35);
+  float T=26.0;
+  float tt=mod(t,T);
+  float tri=1.-abs(tt/T*2.-1.);
+  float ph0=phi+tt*omega;
+  float ph1=phi+(tt-T)*omega;
+  float n0=fbmSharp(vec2(ph0*1.25, rad*1.05));
+  float n1=fbmSharp(vec2(ph1*1.25+7., rad*1.05+3.));
+  float n=mix(n0,n1,tri*.6+.2);
+  float ridge=pow(n,1.35);
+  float fil=.62+.38*sin(rad*9.5+n*6.+t*.55)*sin(rad*23.-t*.85);
+  fil=pow(clamp(fil,0.,1.),2.);
+  float dust=smoothstep(.6,.96,fbmSharp(vec2(ph0*.8+2., rad*.5)));
+  float prof=exp(-x*3.4)*(1.-x*.45);
+  float bb=clamp(1.12-x*1.15+(n-.5)*.42+fil*.10,0.,1.);
+  vec3 c=ramp(bb);
+  float flare=abs(dot(normalize(vdir),-rd));
+  float fl=pow(flare,3.5);
+  c+=pow(vec3(1.,.95,.84),vec3(2.2))*fl*.85;
+  float inten=(.35+1.05*ridge)*(.55+.45*fil)*prof*edge*(1.-.78*dust)*1.95;
+  alpha=clamp(edge*(.5+.5*n)*(1.-.5*dust),0.,.92);
+  return c*inten;
 }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+
 void main(){
-  vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+  float scaleDim=min(uRes.y,uRes.x*.76);
+  vec2 uv=(gl_FragCoord.xy-.5*uRes)/scaleDim;
   float t=uTime;
   float e2=pow(uFall,3.0);
   float aspect=uRes.x/uRes.y;
-  float fit=clamp(.95/aspect,1.,2.4);
-  float baseDist=(16.5-min(t*.22,2.2))*fit;
-  float dist=mix(baseDist,0.42,e2);
-  float fov=mix(1.5,2.6,pow(uFall,1.5));
-  float ang=uMouse.x*.05+e2*.55;
-  float elev=.058+uMouse.y*.008;
-  vec3 ro=vec3(sin(ang)*dist, dist*elev, cos(ang)*dist);
-  vec3 ta=vec3(0.);
-  vec3 ww=normalize(ta-ro);
+  float fitZ=min(1.9,1.+max(0.,1.5-aspect)*.85);
+  float zoom=fitZ;
+  float dist=mix(17.6/zoom,0.42,e2);
+  float focal=mix(1.02,0.62,e2);
+  float yaw=uMouse.x*.09+e2*.55;
+  float pitch=.036+uMouse.y*.014;
+  float roll=.19+e2*1.4;
+  vec3 ro=dist*vec3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch));
+  vec3 ww=normalize(-ro);
   vec3 uu=normalize(cross(ww,vec3(0.,1.,0.)));
   vec3 vv=cross(uu,ww);
-  float roll=e2*1.4;
   vec2 uv2=vec2(uv.x*cos(roll)-uv.y*sin(roll), uv.x*sin(roll)+uv.y*cos(roll));
-  vec3 rd=normalize(uv2.x*uu+uv2.y*vv+fov*ww);
+  vec3 rd=normalize(uv2.x*uu+uv2.y*vv+focal*ww);
 
-  vec3 p=ro, v=rd;
-  vec3 col=vec3(0.);
-  float trans=1.0; bool hit=false;
-  for(int i=0;i<STEPS;i++){
+  // Pass 1: geodesic ray march
+  vec3 p=ro; vec3 v=rd;
+  vec3 hx=cross(p,v); float h2=dot(hx,hx);
+  float minR=1e9;
+  bool hit=false;
+  int hits=0;
+  vec3 q0=vec3(0.), v0=vec3(0.); float r0=0.;
+  vec3 q1=vec3(0.), v1=vec3(0.); float r1=0.;
+  for(int i=0;i<88;i++){
     float r=length(p);
-    if(r<1.0){hit=true;break;}
-    if(r>46.){break;}
-    float dt=.032*r+.008;
-    if(r<2.4) dt=min(dt,(r-1.0)*.22+.004);
+    if(r<1.015){ hit=true; break; }
+    if(r>46. && dot(p,v)>0.) break;
+    minR=min(minR,r);
+    float dt=clamp(.118*r,.068,1.05);
     vec3 prev=p;
-    vec3 acc=-p/(r*r*r)*1.15;
-    v=normalize(v+acc*dt);
+    vec3 acc=-1.5*h2*p/(r*r*r*r*r);
+    vec3 pm=p+v*(dt*.5);
+    float rm=length(pm);
+    vec3 am=-1.5*h2*pm/(rm*rm*rm*rm*rm);
+    v+=am*dt;
     p+=v*dt;
-    if(prev.y*p.y<0.0){
-      float tt=prev.y/(prev.y-p.y);
-      vec3 q=mix(prev,p,tt);
+    if(prev.y*p.y<0.){
+      float tt2=prev.y/(prev.y-p.y);
+      vec3 q=mix(prev,p,tt2);
       float rad=length(q.xz);
-      if(rad>2.6&&rad<10.0){
-        float phi=atan(q.z,q.x);
-        vec3 dc=diskColor(rad,phi,t,q,ro);
-        col+=dc*trans;
-        trans*=1.0-clamp(length(dc)*.16,0.,.5);
-        if(trans<.02){hit=true;break;}
+      if(rad>1.78&&rad<18.8){
+        if(hits==0){ q0=q; v0=v; r0=rad; }
+        else if(hits==1){ q1=q; v1=v; r1=rad; }
+        hits++;
       }
     }
-    float rr=length(p);
-    col+=vec3(1.0,.68,.40)*trans*.00006/(rr*rr*rr);
   }
-  if(!hit && length(p)<3.0) hit=true;   // lingering rays near photon sphere are captured
+  float rend=length(p);
+  if(!hit && rend<1.6) hit=true;
+  minR=min(minR,rend);
+
+  // Pass 2: shading
+  vec3 col=vec3(0.);
+  float trans=1.;
+  if(hits>0){
+    float a0; vec3 c0=diskShade(r0,atan(q0.z,q0.x),v0,rd,t,a0);
+    col+=c0*trans; trans*=(1.-a0);
+  }
+  if(hits>1){
+    float a1; vec3 c1=diskShade(r1,atan(q1.z,q1.x),v1,rd,t,a1);
+    col+=c1*trans; trans*=(1.-a1);
+  }
   if(!hit){
     vec3 bd=normalize(v);
-    vec3 sc=stars(bd);
-    if(uFall>0.02){
+    vec3 sc=bgStars(bd);
+    if(uFall>.02){
       vec3 right=normalize(cross(bd,vec3(0.,1.,0.)));
       vec3 up=cross(right,bd);
       float s=.05*uFall*uFall;
-      vec3 acc2=sc;
-      acc2+=stars(normalize(bd+right*s*.3))*0.5;
-      acc2+=stars(normalize(bd+up*s*.4))*0.5;
-      acc2+=stars(normalize(bd-right*s*.2))*0.5;
-      sc=acc2/2.5;
+      vec3 ac=sc;
+      ac+=bgStars(normalize(bd+right*s*.3))*.5;
+      ac+=bgStars(normalize(bd+up*s*.4))*.5;
+      ac+=bgStars(normalize(bd-right*s*.2))*.5;
+      sc=ac/2.5;
     }
     col+=sc*trans;
   }
+  // photon ring
+  float ring=exp(-pow((minR-1.502)/.018,2.));
+  float halo=exp(-pow((minR-1.502)/.11,2.))*.22;
+  float ang=atan(uv2.y,uv2.x);
+  float shimmer=.86+.14*sin(ang*7.+t*1.7)*sin(ang*13.-t*1.1);
+  col+=pow(vec3(1.,.93,.8),vec3(2.2))*ring*2.2*shimmer + pow(vec3(1.,.8,.55),vec3(2.2))*halo*1.2;
+
   col*=uIntro;
-  col=vec3(1.0)-exp(-col*1.1);
-  col=pow(col,vec3(0.9));
-  float vg=smoothstep(1.25,.35,length((gl_FragCoord.xy-.5*uRes)/uRes.y));
-  col*=.6+.4*vg;
-  gl_FragColor=vec4(col,1.0);
+  col=aces(col*1.1);
+  col=pow(col,vec3(1./2.2));
+  float vg=smoothstep(1.35,.35,length(uv));
+  col*=.62+.38*vg;
+  gl_FragColor=vec4(col,1.);
 }`;
   function mk(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; }
   const vs = mk(gl.VERTEX_SHADER, VS), fs = mk(gl.FRAGMENT_SHADER, FS);
@@ -694,7 +733,7 @@ void main(){
   const uRes = U('uRes'), uTime = U('uTime'), uFall = U('uFall'), uMouse = U('uMouse'), uIntro = U('uIntro');
   let perf = 1;
   function resize(){
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     let w = innerWidth || 1, h = innerHeight || 1, s = dpr * (w < 700 ? .72 : 1) * perf;
     if (w * s > 1700) s = 1700 / w;
     cv.width = Math.max(2, Math.round(w * s)); cv.height = Math.max(2, Math.round(h * s));
@@ -798,7 +837,7 @@ void main(){
     setTimeout(() => { ov.remove(); unlock(); }, 430);
   }
   function dive(){
-    if (S.dive >= 0 || S.stop) return; S.dive = performance.now(); AU.startAmb(); AU.whoosh(S.dur);
+    if (S.dive >= 0 || S.stop) return; if (!fxOn) setFx(true); S.dive = performance.now(); AU.startAmb(); AU.whoosh(S.dur);
   }
   function flash(){
     S.stop = true; mark();
@@ -811,11 +850,25 @@ void main(){
       setTimeout(() => ov.remove(), 320);
     }, 170);
   }
-  let fr = 0, fsum = 0, flast = 0;
+  let fr = 0, fsum = 0, flast = 0, rafId = 0, lastDraw = 0, fxOn = true, hideAt = 0;
+  const fxBtn = document.getElementById('bhfx');
+  function setFx(on){
+    fxOn = !!on; if (fxBtn) fxBtn.textContent = fxOn ? 'FX ON' : 'FX OFF';
+    if (!fxOn) {
+      cancelAnimationFrame(rafId); rafId = 0;
+      const now = performance.now();
+      const fall = S.dive >= 0 ? Math.min((now - S.dive) / 1000 / S.dur, .98) : 0;
+      render((now - S.t0) / 1000, fall, S.mx, S.my, 1);
+    } else startLoop();
+  }
+  if (fxBtn) fxBtn.addEventListener('click', e => { e.stopPropagation(); setFx(!fxOn); });
+  function startLoop(){ if (!rafId && !S.stop && fxOn && !document.hidden) rafId = requestAnimationFrame(frame); }
   function frame(now){
-    if (S.stop) return;
+    rafId = 0;
+    if (S.stop || !fxOn || document.hidden) return;
+    if (now - lastDraw < 15.5) { rafId = requestAnimationFrame(frame); return; }
     if (flast) { fsum += now - flast; fr++; if (fr >= 20) { if (fsum / fr > 44 && perf > .45) { perf *= .78; resize(); } fr = 0; fsum = 0; } }
-    flast = now;
+    flast = now; lastDraw = now;
     const t = (now - S.t0) / 1000;
     S.mx += (S.tx - S.mx) * .05; S.my += (S.ty - S.my) * .05;
     let fall = 0;
@@ -824,9 +877,13 @@ void main(){
       if (fall >= 1) { flash(); return; }
     }
     render(t, fall, S.mx, S.my, Math.min(t / .9, 1));
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  startLoop();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hideAt = performance.now(); cancelAnimationFrame(rafId); rafId = 0; }
+    else { if (hideAt) { S.t0 += performance.now() - hideAt; if (S.dive >= 0) S.dive += performance.now() - hideAt; hideAt = 0; } startLoop(); }
+  });
   addEventListener('pointermove', e => { S.tx = (e.clientX / innerWidth - .5) * 2; S.ty = -(e.clientY / innerHeight - .5) * 2; });
   addEventListener('wheel', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
   addEventListener('touchmove', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
@@ -834,7 +891,7 @@ void main(){
   const wake = () => { if (!S.stop) AU.startAmb(); };
   addEventListener('pointerdown', wake); addEventListener('keydown', wake);
   setTimeout(() => { if (!S.stop) AU.startAmb(); }, 60);
-  addEventListener('keydown', e => { if (!S.stop && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'PageDown')) { e.preventDefault(); dive(); } });
+  addEventListener('keydown', e => { if (S.stop) return; if (e.key === 'm' || e.key === 'M') { setFx(!fxOn); return; } if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); dive(); } });
   const sk = document.getElementById('bhskip');
   if (sk) sk.addEventListener('click', e => { e.stopPropagation(); leave(false); });
 })();
