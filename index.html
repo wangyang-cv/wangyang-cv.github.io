@@ -174,8 +174,9 @@ html.bhlock,html.bhlock body{overflow:hidden;height:100%}
 .bh-t{font-size:12px;letter-spacing:.42em;color:rgba(255,226,190,.82);text-shadow:0 1px 10px rgba(0,0,0,.8)}
 .bh-h{margin-top:12px;font-size:13px;letter-spacing:.24em;color:rgba(255,255,255,.62);animation:bhp 2.4s ease-in-out infinite;text-shadow:0 1px 10px rgba(0,0,0,.8)}
 @keyframes bhp{0%,100%{opacity:.35}50%{opacity:.9}}
-#bhskip{position:absolute;top:18px;right:20px;z-index:3;appearance:none;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.72);font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;cursor:pointer;letter-spacing:.08em}
-#bhskip:hover{background:rgba(255,255,255,.12)}
+.bh-tr{position:absolute;top:18px;right:20px;z-index:3;display:flex;gap:8px}
+.bh-tr button{appearance:none;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.72);font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;cursor:pointer;letter-spacing:.08em}
+.bh-tr button:hover{background:rgba(255,255,255,.12)}
 #bhflash{position:fixed;inset:0;z-index:210;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,#fff 0%,#ffeccf 28%,rgba(255,170,95,.85) 55%,rgba(255,120,50,0) 85%);transition:opacity .85s ease}
 #bhflash.on{opacity:1;transition:opacity .16s ease}
 /* 首屏头像 */
@@ -221,7 +222,7 @@ html.bhlock,html.bhlock body{overflow:hidden;height:100%}
 <div id="bh" role="dialog" aria-label="序章">
   <canvas id="bhc"></canvas>
   <div class="bh-ui"><div class="bh-t">王阳 · 在线简历</div><div class="bh-h">滚动或点击，坠入</div></div>
-  <button id="bhskip" type="button">跳过 ›</button>
+  <div class="bh-tr"><button id="bhsnd" type="button">🔊 音效</button><button id="bhskip" type="button">跳过 ›</button></div>
 </div>
 <div id="bhflash"></div>
 <script>try{if(location.search.indexOf('nobh')>=0||sessionStorage.getItem('bh')==='1'||matchMedia('(prefers-reduced-motion: reduce)').matches){document.getElementById('bh').remove();}else{document.documentElement.classList.add('bhlock');}}catch(e){}</script>
@@ -551,7 +552,7 @@ addEventListener('hashchange', route); route();
   const FS = `
 precision highp float;
 uniform vec2 uRes; uniform float uTime; uniform float uFall; uniform vec2 uMouse; uniform float uIntro;
-#define STEPS 128
+#define STEPS 200
 float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
 vec3 hash32(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));p3+=dot(p3,p3.yxz+33.33);return fract((p3.xxy+p3.yzz)*p3.zyx);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -559,7 +560,6 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return s;}
 vec3 starLayer(vec3 d, float scale, float dens){
-  // project direction to a 2D grid on the sphere
   vec2 sph=vec2(atan(d.z,d.x), asin(clamp(d.y,-1.,1.)));
   vec2 uv=sph*scale;
   vec2 id=floor(uv); vec2 f=fract(uv);
@@ -571,7 +571,7 @@ vec3 starLayer(vec3 d, float scale, float dens){
     vec2 c=vec2(h.x,h.y);
     float dist=length(f-vec2(float(x),float(y))-c);
     float b=.0018/(dist*dist+0.00012);
-    b*= .55+.45*sin(uTime*(1.+h.z*3.)+h.x*40.);
+    b*=.55+.45*sin(uTime*(1.+h.z*3.)+h.x*40.);
     vec3 tint=mix(vec3(.75,.85,1.),vec3(1.,.9,.8),h.y);
     col+=tint*b*step(.35,h.x);
   }
@@ -581,56 +581,51 @@ vec3 stars(vec3 d){
   vec3 c=vec3(0.);
   c+=starLayer(d, 26., .28)*0.9;
   c+=starLayer(d, 55., .22)*0.55;
-  // faint nebula
   float n=fbm(d.xz*2.2+d.y*1.7);
   c+=vec3(.05,.07,.13)*pow(n,3.0)*.35;
   return c;
 }
 vec3 diskColor(float rad, float phi, float t, vec3 q, vec3 ro){
-  float inner=1.45, outer=6.2;
+  float inner=2.6, outer=10.0;
   float x=(rad-inner)/(outer-inner);
   if(x<0.||x>1.) return vec3(0.);
-  float edge=smoothstep(0.,.06,x)*smoothstep(1.,.55,x);
-  // differential rotation + swirl
-  float omega=1.9/pow(rad,1.25);
-  float a=phi+t*omega*2.2;
-  // spiral streaks
-  vec2 sp=vec2(a*1.3+rad*1.1, rad*2.2);
-  float n1=fbm(sp*1.7+vec2(0.,t*.05));
-  float n2=fbm(vec2(a*3.0-rad*2.0, rad*4.0)+7.3);
-  float streaks=pow(clamp(n1*.85+n2*.35,0.,1.),2.2);
-  float rings=.55+.45*sin(rad*9.0+sin(a*2.0)*1.5);
-  float dens=edge*(.35+1.2*streaks*rings);
-  // temperature
-  vec3 hot=vec3(1.0,.92,.78), mid=vec3(1.0,.52,.2), cold=vec3(.55,.14,.06);
-  vec3 c=mix(hot,mid,smoothstep(0.,.35,x));
-  c=mix(c,cold,smoothstep(.3,1.,x));
-  // doppler beaming
+  float edge=smoothstep(0.,.035,x)*smoothstep(1.,.55,x);
+  float omega=2.6/pow(rad,1.5);
+  float a=phi+t*omega*1.6;
+  // smooth long streaks (gaussian-ish bands) + slow variation
+  float s1=fbm(vec2(a*1.1, rad*.9)+vec2(0.,t*.02));
+  float s2=fbm(vec2(a*2.4-rad*.8, rad*2.2)+11.7);
+  float streak=smoothstep(.28,.78,s1*.75+s2*.35);
+  float dens=(.55+.75*streak);
+  // radial falloff: hot inner edge fading outward
+  float prof=exp(-x*2.2)*(1.-x*.3);
+  float stri=.80+.20*noise(vec2(rad*3.4+s1*2.0, a*.55));
+  vec3 hot=vec3(1.0,.96,.88), mid=vec3(1.0,.60,.26), cold=vec3(.60,.22,.08);
+  vec3 c=mix(hot,mid,smoothstep(0.,.30,x));
+  c=mix(c,cold,smoothstep(.28,.9,x));
+  // mild doppler
   vec3 tangent=normalize(vec3(-q.z,0.,q.x));
   float d=dot(tangent,normalize(ro-q));
-  float boost=1.0+.62*d;
-  c*=boost*boost;
-  float glow=3.2*edge/(1.+2.0*x*x);
-  return c*dens*glow;
+  float boost=1.0+.30*d;
+  c*=boost;
+  return c*dens*prof*edge*stri*3.3;
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
   float t=uTime;
-  float e=uFall*uFall*(3.-2.*uFall);
   float e2=pow(uFall,3.0);
-  // camera
   float aspect=uRes.x/uRes.y;
   float fit=clamp(.95/aspect,1.,2.4);
-  float baseDist=(12.5-min(t*.22,2.2))*fit;
+  float baseDist=(16.5-min(t*.22,2.2))*fit;
   float dist=mix(baseDist,0.42,e2);
-  float fov=mix(1.55,2.6,pow(uFall,1.5));
-  float ang=0.12+t*.018+uMouse.x*.07+e2*.55;
-  vec3 ro=vec3(sin(ang)*dist, dist*(.17+uMouse.y*.03)-e2*.02, cos(ang)*dist);
-  vec3 ta=vec3(0.,0.,0.);
+  float fov=mix(1.5,2.6,pow(uFall,1.5));
+  float ang=uMouse.x*.05+e2*.55;
+  float elev=.058+uMouse.y*.008;
+  vec3 ro=vec3(sin(ang)*dist, dist*elev, cos(ang)*dist);
+  vec3 ta=vec3(0.);
   vec3 ww=normalize(ta-ro);
   vec3 uu=normalize(cross(ww,vec3(0.,1.,0.)));
   vec3 vv=cross(uu,ww);
-  // roll during dive
   float roll=e2*1.4;
   vec2 uv2=vec2(uv.x*cos(roll)-uv.y*sin(roll), uv.x*sin(roll)+uv.y*cos(roll));
   vec3 rd=normalize(uv2.x*uu+uv2.y*vv+fov*ww);
@@ -638,13 +633,12 @@ void main(){
   vec3 p=ro, v=rd;
   vec3 col=vec3(0.);
   float trans=1.0; bool hit=false;
-  vec3 hdir=vec3(0.);
   for(int i=0;i<STEPS;i++){
     float r=length(p);
     if(r<1.0){hit=true;break;}
-    if(r>40.){break;}
-    float dt=.05*r+.012;
-    if(r<1.8) dt=min(dt,(r-1.0)*.35+.008);
+    if(r>46.){break;}
+    float dt=.032*r+.008;
+    if(r<2.4) dt=min(dt,(r-1.0)*.22+.004);
     vec3 prev=p;
     vec3 acc=-p/(r*r*r)*1.15;
     v=normalize(v+acc*dt);
@@ -653,22 +647,21 @@ void main(){
       float tt=prev.y/(prev.y-p.y);
       vec3 q=mix(prev,p,tt);
       float rad=length(q.xz);
-      if(rad>1.4&&rad<6.2){
+      if(rad>2.6&&rad<10.0){
         float phi=atan(q.z,q.x);
         vec3 dc=diskColor(rad,phi,t,q,ro);
         col+=dc*trans;
-        trans*=1.0-clamp(length(dc)*.22,0.,.55);
+        trans*=1.0-clamp(length(dc)*.16,0.,.5);
         if(trans<.02){hit=true;break;}
       }
     }
-    // subtle glow near horizon (photon ring haze)
     float rr=length(p);
-    col+=vec3(1.0,.62,.32)*trans*.00018/(rr*rr*rr);
+    col+=vec3(1.0,.68,.40)*trans*.00006/(rr*rr*rr);
   }
+  if(!hit && length(p)<3.0) hit=true;   // lingering rays near photon sphere are captured
   if(!hit){
     vec3 bd=normalize(v);
     vec3 sc=stars(bd);
-    // radial streak on dive: sample a couple of offsets
     if(uFall>0.02){
       vec3 right=normalize(cross(bd,vec3(0.,1.,0.)));
       vec3 up=cross(right,bd);
@@ -681,13 +674,11 @@ void main(){
     }
     col+=sc*trans;
   }
-  // tone map
   col*=uIntro;
-  col=vec3(1.0)-exp(-col*1.15);
+  col=vec3(1.0)-exp(-col*1.1);
   col=pow(col,vec3(0.9));
-  // vignette
   float vg=smoothstep(1.25,.35,length((gl_FragCoord.xy-.5*uRes)/uRes.y));
-  col*=.55+.45*vg;
+  col*=.6+.4*vg;
   gl_FragColor=vec4(col,1.0);
 }`;
   function mk(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; }
@@ -701,9 +692,10 @@ void main(){
   const al = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
   const U = n => gl.getUniformLocation(pr, n);
   const uRes = U('uRes'), uTime = U('uTime'), uFall = U('uFall'), uMouse = U('uMouse'), uIntro = U('uIntro');
+  let perf = 1;
   function resize(){
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    let w = innerWidth || 1, h = innerHeight || 1, s = dpr * (w < 700 ? .72 : 1);
+    let w = innerWidth || 1, h = innerHeight || 1, s = dpr * (w < 700 ? .72 : 1) * perf;
     if (w * s > 1700) s = 1700 / w;
     cv.width = Math.max(2, Math.round(w * s)); cv.height = Math.max(2, Math.round(h * s));
     gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(uRes, cv.width, cv.height);
@@ -714,24 +706,104 @@ void main(){
     gl.uniform1f(uTime, t); gl.uniform1f(uFall, fall); gl.uniform2f(uMouse, mx, my); gl.uniform1f(uIntro, intro);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+
+  /* 音效：Web Audio 合成，不依赖素材 */
+  const AU = (() => {
+    let ctx = null, master = null, amb = null, muted = false;
+    try { muted = localStorage.getItem('bhmute') === '1'; } catch (e) {}
+    function ensure(){
+      if (ctx) return ctx;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      try { ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination); } catch (e) { ctx = null; }
+      return ctx;
+    }
+    function noise(sec, brown){
+      const c = ctx, len = Math.floor(c.sampleRate * sec), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + .02 * w) / 1.02; d[i] = last * 3.2; } else d[i] = w; }
+      return b;
+    }
+    function startAmb(){
+      if (muted) return;
+      const c = ensure(); if (!c) return;
+      try { if (c.state === 'suspended') c.resume(); } catch (e) {}
+      if (amb) return;
+      try {
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(.085, c.currentTime + 2.2); g.connect(master);
+        const nodes = [];
+        [[41.2, 'sine', .5], [61.7, 'sine', .42], [82.4, 'triangle', .22]].forEach(([f, ty, v]) => {
+          const o = c.createOscillator(); o.type = ty; o.frequency.value = f;
+          const og = c.createGain(); og.gain.value = v;
+          const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170;
+          o.connect(og); og.connect(lp); lp.connect(g); o.start(); nodes.push(o);
+        });
+        const lfo = c.createOscillator(); lfo.frequency.value = .08; const lg = c.createGain(); lg.gain.value = .022; lfo.connect(lg); lg.connect(g.gain); lfo.start(); nodes.push(lfo);
+        const ns = c.createBufferSource(); ns.buffer = noise(4, true); ns.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 240; bp.Q.value = .5; const ng = c.createGain(); ng.gain.value = .22; ns.connect(bp); bp.connect(ng); ng.connect(g); ns.start(); nodes.push(ns);
+        amb = { g, nodes };
+      } catch (e) {}
+    }
+    function stopAmb(fade){
+      if (!amb || !ctx) return;
+      const a = amb; amb = null; const t = ctx.currentTime; fade = fade || 1.2;
+      try { a.g.gain.cancelScheduledValues(t); a.g.gain.setValueAtTime(Math.max(a.g.gain.value, .0001), t); a.g.gain.linearRampToValueAtTime(.0001, t + fade); } catch (e) {}
+      setTimeout(() => { a.nodes.forEach(n => { try { n.stop(); } catch (e) {} }); try { a.g.disconnect(); } catch (e) {} }, fade * 1000 + 120);
+    }
+    function whoosh(dur){
+      if (muted) return;
+      const c = ensure(); if (!c) return;
+      try { if (c.state === 'suspended') c.resume(); const t = c.currentTime;
+        const ns = c.createBufferSource(); ns.buffer = noise(3, false);
+        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.0;
+        bp.frequency.setValueAtTime(110, t); bp.frequency.exponentialRampToValueAtTime(1500, t + dur * .88); bp.frequency.exponentialRampToValueAtTime(2600, t + dur);
+        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.26, t + dur * .82); g.gain.linearRampToValueAtTime(.42, t + dur * .97); g.gain.exponentialRampToValueAtTime(.0008, t + dur + .08);
+        ns.connect(bp); bp.connect(g); g.connect(master); ns.start(t); ns.stop(t + dur + .1);
+        const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(32, t); o.frequency.exponentialRampToValueAtTime(175, t + dur);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(110, t); lp.frequency.exponentialRampToValueAtTime(950, t + dur);
+        const og = c.createGain(); og.gain.setValueAtTime(.0001, t); og.gain.linearRampToValueAtTime(.11, t + dur * .9); og.gain.exponentialRampToValueAtTime(.0008, t + dur + .05);
+        o.connect(lp); lp.connect(og); og.connect(master); o.start(t); o.stop(t + dur + .1);
+      } catch (e) {}
+    }
+    function boom(){
+      if (muted) return;
+      const c = ensure(); if (!c) return;
+      try { if (c.state === 'suspended') c.resume(); const t = c.currentTime;
+        const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(92, t); o.frequency.exponentialRampToValueAtTime(30, t + 1.1);
+        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.55, t + .02); g.gain.exponentialRampToValueAtTime(.0008, t + 1.7);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.8);
+        const ns = c.createBufferSource(); ns.buffer = noise(2, true);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t); lp.frequency.exponentialRampToValueAtTime(70, t + 1.2);
+        const ng = c.createGain(); ng.gain.setValueAtTime(.0001, t); ng.gain.linearRampToValueAtTime(.48, t + .02); ng.gain.exponentialRampToValueAtTime(.0008, t + 1.35);
+        ns.connect(lp); lp.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 1.45);
+      } catch (e) {}
+    }
+    function setMuted(m){ muted = !!m; try { localStorage.setItem('bhmute', muted ? '1' : '0'); } catch (e) {} if (master) master.gain.value = muted ? 0 : 1; if (muted) stopAmb(.25); }
+    return { startAmb, stopAmb, whoosh, boom, setMuted, isMuted: () => muted };
+  })();
+  const sndBtn = document.getElementById('bhsnd');
+  function sndLabel(){ if (sndBtn) sndBtn.textContent = AU.isMuted() ? '🔇 静音' : '🔊 音效'; }
+  sndLabel();
+  if (sndBtn) sndBtn.addEventListener('click', e => {
+    e.stopPropagation(); AU.setMuted(!AU.isMuted()); sndLabel();
+    if (!AU.isMuted() && !S.stop && !DBG) AU.startAmb();
+  });
   if (DBG) { unlock(); (function d(){ render(DBG.t, DBG.f, 0, 0, 1); requestAnimationFrame(d); })(); return; }
   if (qs.has('bhauto')) setTimeout(dive, 300);
   document.documentElement.classList.add('bhlock');
   const mobile = innerWidth < 700;
   const S = { t0: performance.now(), tx: 0, ty: 0, mx: 0, my: 0, dive: -1, dur: mobile ? 1.2 : 1.7, stop: false };
   function leave(instant){
-    S.stop = true; mark();
+    S.stop = true; mark(); AU.stopAmb(.35);
     if (instant) { ov.remove(); unlock(); return; }
     ov.style.transition = 'opacity .4s ease'; ov.style.opacity = '0'; ov.style.pointerEvents = 'none';
     setTimeout(() => { ov.remove(); unlock(); }, 430);
   }
   function dive(){
-    if (S.dive >= 0 || S.stop) return; S.dive = performance.now();
+    if (S.dive >= 0 || S.stop) return; S.dive = performance.now(); AU.startAmb(); AU.whoosh(S.dur);
   }
   function flash(){
     S.stop = true; mark();
     render((performance.now() - S.t0) / 1000, 1, 0, 0, 1);
-    fl.classList.add('on');
+    fl.classList.add('on'); AU.boom(); AU.stopAmb(1.3);
     setTimeout(() => {
       fl.classList.remove('on');
       ov.style.transition = 'opacity .3s ease'; ov.style.opacity = '0'; ov.style.pointerEvents = 'none';
@@ -739,8 +811,11 @@ void main(){
       setTimeout(() => ov.remove(), 320);
     }, 170);
   }
+  let fr = 0, fsum = 0, flast = 0;
   function frame(now){
     if (S.stop) return;
+    if (flast) { fsum += now - flast; fr++; if (fr >= 20) { if (fsum / fr > 44 && perf > .45) { perf *= .78; resize(); } fr = 0; fsum = 0; } }
+    flast = now;
     const t = (now - S.t0) / 1000;
     S.mx += (S.tx - S.mx) * .05; S.my += (S.ty - S.my) * .05;
     let fall = 0;
@@ -755,7 +830,10 @@ void main(){
   addEventListener('pointermove', e => { S.tx = (e.clientX / innerWidth - .5) * 2; S.ty = -(e.clientY / innerHeight - .5) * 2; });
   addEventListener('wheel', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
   addEventListener('touchmove', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
-  ov.addEventListener('click', e => { if (e.target.id !== 'bhskip') dive(); });
+  ov.addEventListener('click', e => { if (!e.target.closest('.bh-tr')) dive(); });
+  const wake = () => { if (!S.stop) AU.startAmb(); };
+  addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+  setTimeout(() => { if (!S.stop) AU.startAmb(); }, 60);
   addEventListener('keydown', e => { if (!S.stop && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'PageDown')) { e.preventDefault(); dive(); } });
   const sk = document.getElementById('bhskip');
   if (sk) sk.addEventListener('click', e => { e.stopPropagation(); leave(false); });
