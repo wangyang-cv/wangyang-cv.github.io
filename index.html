@@ -748,7 +748,7 @@ void main(){
 
   /* 音效：Web Audio 合成 —— 管风琴 + 滴答钟 + 坠入 */
   const AU = (() => {
-    let ctx = null, master = null, rev = null, amb = null, muted = false, tickTimer = 0, tickRate = 720;
+    let ctx = null, master = null, rev = null, amb = null, muted = false;
     try { muted = localStorage.getItem('bhmute') === '1'; } catch (e) {}
     function ensure(){
       if (ctx) return ctx;
@@ -800,18 +800,6 @@ void main(){
       });
       return oscs;
     }
-    function tick(){
-      tickTimer = 0;
-      if (!ctx || muted || !amb) return;
-      try {
-        const t = ctx.currentTime;
-        const o = ctx.createOscillator(); o.type = 'triangle';
-        o.frequency.setValueAtTime(2300, t); o.frequency.exponentialRampToValueAtTime(1100, t + .025);
-        const g = ctx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.045, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + .06);
-        o.connect(g); g.connect(master); g.connect(rev); o.start(t); o.stop(t + .08);
-      } catch (e) {}
-      tickTimer = setTimeout(tick, tickRate);
-    }
     function startAmb(){
       if (muted) return;
       const c = ensure(); if (!c) return;
@@ -827,36 +815,44 @@ void main(){
         const lfo = c.createOscillator(); lfo.frequency.value = .07; const lg = c.createGain(); lg.gain.value = .012;
         lfo.connect(lg); lg.connect(g.gain); lfo.start(t); oscs.push(lfo);
         amb = { g, oscs };
-        tickRate = 720; if (!tickTimer) tickTimer = setTimeout(tick, 500);
       } catch (e) {}
     }
     function stopAmb(fade){
-      if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
       if (!amb || !ctx) return;
       const a = amb; amb = null; const t = ctx.currentTime; fade = fade || 1.2;
       try { a.g.gain.cancelScheduledValues(t); a.g.gain.setValueAtTime(Math.max(a.g.gain.value, .0001), t); a.g.gain.linearRampToValueAtTime(.0001, t + fade); } catch (e) {}
       setTimeout(() => { a.oscs.forEach(n => { try { n.stop(); } catch (e) {} }); try { a.g.disconnect(); } catch (e) {} }, fade * 1000 + 120);
     }
-    /* 坠入：管风琴上滑和弦 + 低频次声渐强 + 轻风，不用锯齿/扫频 */
+    /* 坠入：呼呼风声（白噪带通上扫 + 高频摩擦嘶声 + 低频风压抖动），不用锯齿/引擎声 */
     function whoosh(dur){
       if (muted) return;
       const c = ensure(); if (!c) return;
       try {
         if (c.state === 'suspended') c.resume();
         const t = c.currentTime;
-        tickRate = 240;
-        if (amb) { try { amb.g.gain.cancelScheduledValues(t); amb.g.gain.setValueAtTime(Math.max(amb.g.gain.value, .0001), t); amb.g.gain.linearRampToValueAtTime(.11, t + dur * .95); } catch (e) {} }
-        const bus = c.createGain(); bus.gain.setValueAtTime(.0001, t); bus.gain.linearRampToValueAtTime(1, t + dur * .92); bus.connect(master); bus.connect(rev);
-        [[110.0, .9], [164.81, .75], [220.0, .6]].forEach(([f, v]) => {
-          organVoice(bus, f, t, .065 * v, dur * .88, dur * .95, .1, 1.5, dur * .95, dur + .3);
-        });
-        const sub = c.createOscillator(); sub.type = 'sine'; sub.frequency.setValueAtTime(52, t); sub.frequency.exponentialRampToValueAtTime(31, t + dur);
-        const sg = c.createGain(); sg.gain.setValueAtTime(.0001, t); sg.gain.linearRampToValueAtTime(.26, t + dur * .95); sg.gain.exponentialRampToValueAtTime(.0006, t + dur + .3);
-        sub.connect(sg); sg.connect(master); sub.start(t); sub.stop(t + dur + .35);
-        const ns = c.createBufferSource(); ns.buffer = noise(3, true);
-        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(110, t); lp.frequency.exponentialRampToValueAtTime(520, t + dur);
-        const ng = c.createGain(); ng.gain.setValueAtTime(.0001, t); ng.gain.linearRampToValueAtTime(.15, t + dur * .95); ng.gain.exponentialRampToValueAtTime(.0006, t + dur + .25);
-        ns.connect(lp); lp.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + dur + .3);
+        if (amb) { try { amb.g.gain.cancelScheduledValues(t); amb.g.gain.setValueAtTime(Math.max(amb.g.gain.value, .0001), t); amb.g.gain.linearRampToValueAtTime(.085, t + dur * .95); } catch (e) {} }
+        // 主风声：白噪 → 带通，中心 180→1500Hz 上扫
+        const ns = c.createBufferSource(); ns.buffer = noise(4, false);
+        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .7;
+        bp.frequency.setValueAtTime(180, t); bp.frequency.exponentialRampToValueAtTime(1500, t + dur * .95);
+        const ng = c.createGain(); ng.gain.setValueAtTime(.0001, t); ng.gain.linearRampToValueAtTime(.30, t + dur * .9); ng.gain.linearRampToValueAtTime(.46, t + dur * .98); ng.gain.exponentialRampToValueAtTime(.0006, t + dur + .07);
+        ns.connect(bp); bp.connect(ng); ng.connect(master); ng.connect(rev); ns.start(t); ns.stop(t + dur + .12);
+        // 高频摩擦嘶声：随速度起来
+        const hs = c.createBufferSource(); hs.buffer = noise(4, false);
+        const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.setValueAtTime(900, t); hp.frequency.exponentialRampToValueAtTime(2600, t + dur);
+        const hg = c.createGain(); hg.gain.setValueAtTime(.0001, t); hg.gain.linearRampToValueAtTime(.10, t + dur * .9); hg.gain.exponentialRampToValueAtTime(.0006, t + dur + .05);
+        hs.connect(hp); hp.connect(hg); hg.connect(master); hs.start(t); hs.stop(t + dur + .1);
+        // 低频风压：棕噪低通 90→430Hz，加 6→11Hz 轻微抖动做「呼呼」
+        const bs = c.createBufferSource(); bs.buffer = noise(4, true);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(90, t); lp.frequency.exponentialRampToValueAtTime(430, t + dur);
+        const bg = c.createGain(); bg.gain.setValueAtTime(.0001, t); bg.gain.linearRampToValueAtTime(.28, t + dur * .92); bg.gain.exponentialRampToValueAtTime(.0006, t + dur + .1);
+        const lfo = c.createOscillator(); lfo.frequency.setValueAtTime(6, t); lfo.frequency.linearRampToValueAtTime(11, t + dur);
+        const lg = c.createGain(); lg.gain.value = .08; lfo.connect(lg); lg.connect(bg.gain); lfo.start(t); lfo.stop(t + dur + .2);
+        bs.connect(lp); lp.connect(bg); bg.connect(master); bg.connect(rev); bs.start(t); bs.stop(t + dur + .15);
+        // 轻微次声下沉
+        const sub = c.createOscillator(); sub.type = 'sine'; sub.frequency.setValueAtTime(48, t); sub.frequency.exponentialRampToValueAtTime(30, t + dur);
+        const sg = c.createGain(); sg.gain.setValueAtTime(.0001, t); sg.gain.linearRampToValueAtTime(.13, t + dur * .95); sg.gain.exponentialRampToValueAtTime(.0006, t + dur + .25);
+        sub.connect(sg); sg.connect(master); sub.start(t); sub.stop(t + dur + .3);
       } catch (e) {}
     }
     /* 落点：管风琴大和弦 + 低频冲击，靠混响拖尾 */
@@ -866,8 +862,6 @@ void main(){
       try {
         if (c.state === 'suspended') c.resume();
         const t = c.currentTime;
-        if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
-        tickRate = 720;
         const bus = c.createGain(); bus.gain.value = 1; bus.connect(master); bus.connect(rev);
         [[36.71, .24], [73.42, .2], [110.0, .16], [146.83, .13], [174.61, .1], [220.0, .08]].forEach(([f, v]) => {
           organVoice(bus, f, t, v, .04, .05, 3.0, 0, 0, 3.3);
