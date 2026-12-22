@@ -124,11 +124,14 @@ ul.pts li b{color:var(--fg)}
 .ins{background:var(--bg2);border-left:3px solid var(--acc2);border-radius:8px;padding:12px 16px;margin:6px 0 20px;font-size:14px;color:#d8d8df}
 .vids{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .vid{background:var(--bg2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.vid .c{aspect-ratio:16/9;background:center/cover;position:relative}
+.vid .c{aspect-ratio:16/9;background:center/cover;position:relative;display:block;text-decoration:none;color:inherit;cursor:pointer}
+.vid .c:after{content:"▶";position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:13px;line-height:32px;text-align:center;padding-left:2px;box-sizing:border-box;transition:background .2s,transform .2s}
+.vid .c:hover:after{background:rgba(255,61,95,.92);transform:scale(1.08)}
 .vid .c b{position:absolute;left:0;top:0;background:var(--acc2);color:#231500;font-size:11px;padding:2px 7px}
 .vid .c i{position:absolute;right:0;bottom:0;background:rgba(0,0,0,.75);font-style:normal;font-size:12px;padding:2px 8px;color:var(--acc2)}
 .vid .in{padding:10px 12px}
-.vid .tt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vid .tt{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit;text-decoration:none}
+.vid .tt:hover{color:var(--acc2)}
 .vid .au{font-size:11.5px;color:var(--mute);margin:2px 0 8px}
 .vid .g{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;font-size:12px;color:var(--mute)}
 .vid .g span b{color:var(--fg);font-weight:600;margin-left:4px}
@@ -177,8 +180,8 @@ html.bhlock,html.bhlock body{overflow:hidden;height:100%}
 .bh-tr{position:absolute;top:18px;right:20px;z-index:3;display:flex;gap:8px}
 .bh-tr button{appearance:none;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.72);font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;cursor:pointer;letter-spacing:.08em}
 .bh-tr button:hover{background:rgba(255,255,255,.12)}
-#bhflash{position:fixed;inset:0;z-index:210;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,#fff 0%,#ffeccf 28%,rgba(255,170,95,.85) 55%,rgba(255,120,50,0) 85%);transition:opacity .85s ease}
-#bhflash.on{opacity:1;transition:opacity .16s ease}
+#bhflash{position:fixed;inset:0;z-index:210;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,#fff 0%,#ffeccf 26%,rgba(255,176,100,.8) 52%,rgba(255,120,50,0) 82%);transition:opacity .62s ease,transform 1s cubic-bezier(.2,.75,.25,1);transform:scale(1.3);will-change:opacity,transform}
+#bhflash.on{opacity:1;transform:scale(1);transition:opacity .14s ease,transform .14s ease-out}
 /* 首屏头像 */
 .herow{display:flex;align-items:center;gap:36px}
 .herot{flex:1;min-width:0}
@@ -225,6 +228,12 @@ html.bhlock,html.bhlock body{overflow:hidden;height:100%}
   <div class="bh-tr"><button id="bhfx" type="button">FX ON</button><button id="bhsnd" type="button">🔊 音效</button><button id="bhskip" type="button">跳过 ›</button></div>
 </div>
 <div id="bhflash"></div>
+<svg id="bhsvg" aria-hidden="true" width="0" height="0" style="position:absolute;left:0;top:0;overflow:hidden">
+  <defs><filter id="bhlens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feImage id="bhmap" x="0" y="0" width="10" height="10" preserveAspectRatio="none" result="map"/>
+    <feDisplacementMap id="bhdisp" in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+  </filter></defs>
+</svg>
 <script>try{if(location.search.indexOf('nobh')>=0||sessionStorage.getItem('bh')==='1'||matchMedia('(prefers-reduced-motion: reduce)').matches){document.getElementById('bh').remove();}else{document.documentElement.classList.add('bhlock');}}catch(e){}</script>
 
 <header class="hero" id="home">
@@ -466,12 +475,12 @@ function openCase(i) {
       <div>${c.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
       <div class="mx">${m.map(([k, v, h]) => `<div class="${h ? 'h' : ''}"><div class="k">${k}</div><div class="v num" style="${k === '投放周期' ? 'font-size:15px;padding-top:6px' : ''}">${v}</div></div>`).join('')}</div>
       <div class="ins">${c.ins(o)}</div>
-      <h3>头部跑量素材 <span style="font-size:13px;color:var(--mute);font-weight:400">按投放消耗排序 TOP4</span></h3>
+      <h3>头部跑量素材 <span style="font-size:13px;color:var(--mute);font-weight:400">按投放消耗排序 TOP4 · 点击封面在抖音打开</span></h3>
       <div class="vids">${o.top.map((t, j) => `
         <div class="vid">
-          <div class="c" style="background-image:url(img/v_${t.id}.jpg)"><b>TOP${j + 1}</b><i>消耗 ${mw(t.cost)}</i></div>
+          <a class="c" href="https://www.douyin.com/video/${t.id}" target="_blank" rel="noopener" title="在抖音打开" style="background-image:url(img/v_${t.id}.jpg)"><b>TOP${j + 1}</b><i>消耗 ${mw(t.cost)}</i></a>
           <div class="in">
-            <div class="tt">${t.title.replace(/#\S+/g, '').trim() || t.title}</div>
+            <a class="tt" href="https://www.douyin.com/video/${t.id}" target="_blank" rel="noopener" title="在抖音打开">${t.title.replace(/#\S+/g, '').trim() || t.title}</a>
             <div class="au">@${t.author} · 粉丝 ${fmt(t.fans)}</div>
             <div class="g">
               <span>曝光<b>${fmt(t.tshow)}</b></span><span>激活<b>${fmt(t.tactive)}</b></span>
@@ -545,6 +554,84 @@ addEventListener('hashchange', route); route();
   const unlock = () => document.documentElement.classList.remove('bhlock');
   const mark = () => { try { sessionStorage.setItem('bh', '1'); } catch (e) {} };
   const DBG = qs.has('bhf') ? { t: parseFloat(qs.get('bht') || '3'), f: parseFloat(qs.get('bhf') || '0') } : null;
+
+  /* 出洞转场：页面先被引力透镜扭曲（光子环附近最强）+ 参考系拖拽旋转 + 径向拉长，再随「脱离引力场」阻尼归位 */
+  const veilImg = document.getElementById('bhmap'), veilDisp = document.getElementById('bhdisp');
+  let veilW = 0, veilH = 0, veilDur = 1450, veilRaf = 0;
+  function veilBuild(){
+    const W = innerWidth || 1, H = innerHeight || 1, gw = Math.max(48, Math.round(W / 6)), gh = Math.max(48, Math.round(H / 6));
+    const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+    const x = c.getContext('2d'); if (!x) return false;
+    const im = x.createImageData(gw, gh), d = im.data;
+    const R0 = Math.min(W, H) * .68;
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const px = (i + .5) / gw * W - W / 2, py = (j + .5) / gh * H - H / 2;
+      const r = Math.hypot(px, py), rn = r / R0;
+      let tx = 0, ty = 0;
+      if (r > 1e-3 && rn < 1.2) {
+        const ux = px / r, uy = py / r, k = Math.max(0, 1 - rn / 1.2);
+        const rad = (Math.exp(-Math.pow((rn - .2) / .26, 2)) * .95 + Math.exp(-rn * rn * 3.2) * .3) * k;
+        const tan = Math.exp(-Math.pow((rn - .08) / .38, 2)) * .5 * k;
+        tx = -ux * rad - uy * tan; ty = -uy * rad + ux * tan;
+      }
+      const o = (j * gw + i) * 4;
+      d[o] = Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, tx)));
+      d[o + 1] = Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, ty)));
+      d[o + 2] = 128; d[o + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    const url = c.toDataURL('image/png');
+    veilImg.setAttribute('width', W); veilImg.setAttribute('height', H);
+    veilImg.setAttribute('href', url);
+    try { veilImg.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url); } catch (e) {}
+    veilW = W; veilH = H;
+    return true;
+  }
+  function veilAt(t){
+    const e = Math.max(0, Math.min(1, t));
+    const wob = Math.exp(-3.3 * e) * Math.cos(4.4 * e);
+    const inv = Math.pow(1 - e, 2.2);
+    const pinch = Math.exp(-4.4 * e);
+    const W = veilW || innerWidth || 1, H = veilH || innerHeight || 1;
+    const persp = Math.round(Math.min(W, H) * 1.05 + 160);
+    document.body.style.transformOrigin = '50% 50%';
+    document.body.style.transform = 'perspective(' + persp + 'px) rotateX(' + (10 * wob).toFixed(3) + 'deg) rotateY(' + (-4.5 * wob).toFixed(3) + 'deg) rotateZ(' + (7.5 * wob).toFixed(3) + 'deg) scale(' + (1 + .15 * pinch + .02 * Math.max(0, -wob)).toFixed(4) + ')';
+    document.body.style.filter = 'url(#bhlens) blur(' + (7 * inv).toFixed(2) + 'px) brightness(' + (1 + .9 * inv * inv).toFixed(3) + ') saturate(' + (1 + .35 * inv).toFixed(3) + ')';
+    veilDisp.setAttribute('scale', (Math.min(W, H) * .5 * Math.pow(1 - e, 2.8)).toFixed(1));
+  }
+  function veilClear(){
+    document.body.style.transform = ''; document.body.style.filter = ''; document.body.style.transformOrigin = ''; document.body.style.willChange = '';
+    veilDisp.setAttribute('scale', '0');
+  }
+  let veilEnded = false;
+  function veilEnd(){
+    if (veilEnded) return; veilEnded = true;
+    if (veilRaf) { cancelAnimationFrame(veilRaf); veilRaf = 0; }
+    veilClear(); unlock();
+  }
+  function veilStart(){
+    if (!veilImg || !veilDisp) { unlock(); return; }
+    if (!veilBuild()) { unlock(); return; }
+    if (innerWidth < 700) veilDur = 1100;
+    veilRaf = 0; veilClear0();
+    document.body.style.willChange = 'transform,filter';
+    const t0 = performance.now();
+    const step = now => {
+      if (veilEnded) return;
+      const t = Math.min((now - t0) / veilDur, 1);
+      veilAt(t);
+      if (t < 1) { veilRaf = requestAnimationFrame(step); }
+      else veilEnd();
+    };
+    veilRaf = requestAnimationFrame(step);
+    setTimeout(veilEnd, veilDur + 350);   // 兜底：标签页切走后 rAF 暂停也不至于卡在扭曲状态
+  }
+  function veilClear0(){ document.body.style.transform = ''; document.body.style.filter = ''; }
+  if (qs.has('bhv')) {
+    ov.remove(); document.documentElement.classList.add('bhlock');
+    if (veilBuild()) veilAt(Math.max(0, Math.min(1, parseFloat(qs.get('bhv')) || 0)));
+    return;
+  }
   let gl = null;
   try { gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }); } catch (e) {}
   if (!gl) { ov.remove(); unlock(); return; }
@@ -808,12 +895,12 @@ void main(){
       if (amb) return;
       try {
         const t = c.currentTime;
-        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.05, t + 3.2); g.connect(master); g.connect(rev);
+        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.11, t + 3.2); g.connect(master); g.connect(rev);
         const oscs = [];
         [[73.42, .5], [110.0, .42], [146.83, .46], [174.61, .34], [220.0, .28]].forEach(([f, v]) => {
           oscs.push(...organVoice(g, f, t, v, 3.2, 0, 0, 0, 0, 3600));
         });
-        const lfo = c.createOscillator(); lfo.frequency.value = .07; const lg = c.createGain(); lg.gain.value = .012;
+        const lfo = c.createOscillator(); lfo.frequency.value = .07; const lg = c.createGain(); lg.gain.value = .026;
         lfo.connect(lg); lg.connect(g.gain); lfo.start(t); oscs.push(lfo);
         amb = { g, oscs };
       } catch (e) {}
@@ -831,7 +918,7 @@ void main(){
       try {
         if (c.state === 'suspended') c.resume();
         const t = c.currentTime;
-        if (amb) { try { amb.g.gain.cancelScheduledValues(t); amb.g.gain.setValueAtTime(Math.max(amb.g.gain.value, .0001), t); amb.g.gain.linearRampToValueAtTime(.085, t + dur * .95); } catch (e) {} }
+        if (amb) { try { amb.g.gain.cancelScheduledValues(t); amb.g.gain.setValueAtTime(Math.max(amb.g.gain.value, .0001), t); amb.g.gain.linearRampToValueAtTime(.19, t + dur * .95); } catch (e) {} }
         // 主风声：白噪 → 带通，中心 180→1500Hz 上扫
         const ns = c.createBufferSource(); ns.buffer = noise(4, false);
         const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .7;
@@ -902,10 +989,9 @@ void main(){
     fl.classList.add('on'); AU.boom(); AU.stopAmb(1.3);
     setTimeout(() => {
       fl.classList.remove('on');
-      ov.style.transition = 'opacity .3s ease'; ov.style.opacity = '0'; ov.style.pointerEvents = 'none';
-      unlock();
-      setTimeout(() => ov.remove(), 320);
-    }, 170);
+      ov.remove();
+      veilStart();
+    }, 140);
   }
   let fr = 0, fsum = 0, flast = 0, rafId = 0, lastDraw = 0, fxOn = true, hideAt = 0;
   const fxBtn = document.getElementById('bhfx');
