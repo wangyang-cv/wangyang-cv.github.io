@@ -611,7 +611,7 @@ vec3 diskShade(float rad, float phi, vec3 vdir, vec3 rd, float t, out float alph
   float ridge=pow(n,1.35);
   float fil=.62+.38*sin(rad*9.5+n*6.+t*.55)*sin(rad*23.-t*.85);
   fil=pow(clamp(fil,0.,1.),2.);
-  float dust=smoothstep(.6,.96,fbmSharp(vec2(ph0*.8+2., rad*.5)));
+  float dust=smoothstep(.6,.96,n0);
   float prof=exp(-x*3.4)*(1.-x*.45);
   float bb=clamp(1.12-x*1.15+(n-.5)*.42+fil*.10,0.,1.);
   vec3 c=ramp(bb);
@@ -746,15 +746,33 @@ void main(){
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  /* 音效：Web Audio 合成，不依赖素材 */
+  /* 音效：Web Audio 合成 —— 管风琴 + 滴答钟 + 坠入 */
   const AU = (() => {
-    let ctx = null, master = null, amb = null, muted = false;
+    let ctx = null, master = null, rev = null, amb = null, muted = false, tickTimer = 0, tickRate = 720;
     try { muted = localStorage.getItem('bhmute') === '1'; } catch (e) {}
     function ensure(){
       if (ctx) return ctx;
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-      try { ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination); } catch (e) { ctx = null; }
+      try {
+        ctx = new AC();
+        master = ctx.createGain(); master.gain.value = muted ? 0 : 1;
+        const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .3;
+        master.connect(comp); comp.connect(ctx.destination);
+        rev = ctx.createConvolver(); rev.buffer = impulse(3.4);
+        const wet = ctx.createGain(); wet.gain.value = .55; rev.connect(wet); wet.connect(master);
+      } catch (e) { ctx = null; }
       return ctx;
+    }
+    function impulse(sec){
+      const c = ctx, len = Math.floor(c.sampleRate * sec), b = c.createBuffer(2, len, c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = b.getChannelData(ch); let last = 0;
+        for (let i = 0; i < len; i++) {
+          const p = i / len, w = Math.random() * 2 - 1; last = (last + .02 * w) / 1.02;
+          d[i] = (w * .3 + last * 1.7) * Math.pow(1 - p, 2.2) * (1 - Math.exp(-i / (c.sampleRate * .012)));
+        }
+      }
+      return b;
     }
     function noise(sec, brown){
       const c = ctx, len = Math.floor(c.sampleRate * sec), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
@@ -762,57 +780,101 @@ void main(){
       for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + .02 * w) / 1.02; d[i] = last * 3.2; } else d[i] = w; }
       return b;
     }
+    /* 管风琴音色：多个谐波正弦叠加 + 轻微失谐合唱，送干声和混响 */
+    function organVoice(dest, freq, t, peak, attack, relAt, relDur, glideTo, glideDur, stopAt){
+      const c = ctx;
+      const vg = c.createGain();
+      vg.gain.setValueAtTime(.0001, t); vg.gain.linearRampToValueAtTime(peak, t + Math.max(.01, attack));
+      if (relAt > 0) { vg.gain.setValueAtTime(peak, t + relAt); vg.gain.exponentialRampToValueAtTime(.0006, t + relAt + relDur); }
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(2600, freq * 12); lp.Q.value = .4;
+      vg.connect(lp); lp.connect(dest);
+      const oscs = [];
+      [[1, 1], [2, .48], [3, .3], [4, .16], [6, .08]].forEach(([m, a]) => {
+        [-5, 5].forEach(det => {
+          const o = c.createOscillator(); o.type = 'sine';
+          o.frequency.setValueAtTime(freq * m, t); o.detune.value = det;
+          if (glideTo) o.frequency.exponentialRampToValueAtTime(freq * m * glideTo, t + glideDur);
+          const g = c.createGain(); g.gain.value = a * .5;
+          o.connect(g); g.connect(vg); o.start(t); o.stop(t + stopAt); oscs.push(o);
+        });
+      });
+      return oscs;
+    }
+    function tick(){
+      tickTimer = 0;
+      if (!ctx || muted || !amb) return;
+      try {
+        const t = ctx.currentTime;
+        const o = ctx.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(2300, t); o.frequency.exponentialRampToValueAtTime(1100, t + .025);
+        const g = ctx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.045, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + .06);
+        o.connect(g); g.connect(master); g.connect(rev); o.start(t); o.stop(t + .08);
+      } catch (e) {}
+      tickTimer = setTimeout(tick, tickRate);
+    }
     function startAmb(){
       if (muted) return;
       const c = ensure(); if (!c) return;
       try { if (c.state === 'suspended') c.resume(); } catch (e) {}
       if (amb) return;
       try {
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(.085, c.currentTime + 2.2); g.connect(master);
-        const nodes = [];
-        [[41.2, 'sine', .5], [61.7, 'sine', .42], [82.4, 'triangle', .22]].forEach(([f, ty, v]) => {
-          const o = c.createOscillator(); o.type = ty; o.frequency.value = f;
-          const og = c.createGain(); og.gain.value = v;
-          const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170;
-          o.connect(og); og.connect(lp); lp.connect(g); o.start(); nodes.push(o);
+        const t = c.currentTime;
+        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.05, t + 3.2); g.connect(master); g.connect(rev);
+        const oscs = [];
+        [[73.42, .5], [110.0, .42], [146.83, .46], [174.61, .34], [220.0, .28]].forEach(([f, v]) => {
+          oscs.push(...organVoice(g, f, t, v, 3.2, 0, 0, 0, 0, 3600));
         });
-        const lfo = c.createOscillator(); lfo.frequency.value = .08; const lg = c.createGain(); lg.gain.value = .022; lfo.connect(lg); lg.connect(g.gain); lfo.start(); nodes.push(lfo);
-        const ns = c.createBufferSource(); ns.buffer = noise(4, true); ns.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 240; bp.Q.value = .5; const ng = c.createGain(); ng.gain.value = .22; ns.connect(bp); bp.connect(ng); ng.connect(g); ns.start(); nodes.push(ns);
-        amb = { g, nodes };
+        const lfo = c.createOscillator(); lfo.frequency.value = .07; const lg = c.createGain(); lg.gain.value = .012;
+        lfo.connect(lg); lg.connect(g.gain); lfo.start(t); oscs.push(lfo);
+        amb = { g, oscs };
+        tickRate = 720; if (!tickTimer) tickTimer = setTimeout(tick, 500);
       } catch (e) {}
     }
     function stopAmb(fade){
+      if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
       if (!amb || !ctx) return;
       const a = amb; amb = null; const t = ctx.currentTime; fade = fade || 1.2;
       try { a.g.gain.cancelScheduledValues(t); a.g.gain.setValueAtTime(Math.max(a.g.gain.value, .0001), t); a.g.gain.linearRampToValueAtTime(.0001, t + fade); } catch (e) {}
-      setTimeout(() => { a.nodes.forEach(n => { try { n.stop(); } catch (e) {} }); try { a.g.disconnect(); } catch (e) {} }, fade * 1000 + 120);
+      setTimeout(() => { a.oscs.forEach(n => { try { n.stop(); } catch (e) {} }); try { a.g.disconnect(); } catch (e) {} }, fade * 1000 + 120);
     }
+    /* 坠入：管风琴上滑和弦 + 低频次声渐强 + 轻风，不用锯齿/扫频 */
     function whoosh(dur){
       if (muted) return;
       const c = ensure(); if (!c) return;
-      try { if (c.state === 'suspended') c.resume(); const t = c.currentTime;
-        const ns = c.createBufferSource(); ns.buffer = noise(3, false);
-        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.0;
-        bp.frequency.setValueAtTime(110, t); bp.frequency.exponentialRampToValueAtTime(1500, t + dur * .88); bp.frequency.exponentialRampToValueAtTime(2600, t + dur);
-        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.26, t + dur * .82); g.gain.linearRampToValueAtTime(.42, t + dur * .97); g.gain.exponentialRampToValueAtTime(.0008, t + dur + .08);
-        ns.connect(bp); bp.connect(g); g.connect(master); ns.start(t); ns.stop(t + dur + .1);
-        const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(32, t); o.frequency.exponentialRampToValueAtTime(175, t + dur);
-        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(110, t); lp.frequency.exponentialRampToValueAtTime(950, t + dur);
-        const og = c.createGain(); og.gain.setValueAtTime(.0001, t); og.gain.linearRampToValueAtTime(.11, t + dur * .9); og.gain.exponentialRampToValueAtTime(.0008, t + dur + .05);
-        o.connect(lp); lp.connect(og); og.connect(master); o.start(t); o.stop(t + dur + .1);
+      try {
+        if (c.state === 'suspended') c.resume();
+        const t = c.currentTime;
+        tickRate = 240;
+        if (amb) { try { amb.g.gain.cancelScheduledValues(t); amb.g.gain.setValueAtTime(Math.max(amb.g.gain.value, .0001), t); amb.g.gain.linearRampToValueAtTime(.11, t + dur * .95); } catch (e) {} }
+        const bus = c.createGain(); bus.gain.setValueAtTime(.0001, t); bus.gain.linearRampToValueAtTime(1, t + dur * .92); bus.connect(master); bus.connect(rev);
+        [[110.0, .9], [164.81, .75], [220.0, .6]].forEach(([f, v]) => {
+          organVoice(bus, f, t, .065 * v, dur * .88, dur * .95, .1, 1.5, dur * .95, dur + .3);
+        });
+        const sub = c.createOscillator(); sub.type = 'sine'; sub.frequency.setValueAtTime(52, t); sub.frequency.exponentialRampToValueAtTime(31, t + dur);
+        const sg = c.createGain(); sg.gain.setValueAtTime(.0001, t); sg.gain.linearRampToValueAtTime(.26, t + dur * .95); sg.gain.exponentialRampToValueAtTime(.0006, t + dur + .3);
+        sub.connect(sg); sg.connect(master); sub.start(t); sub.stop(t + dur + .35);
+        const ns = c.createBufferSource(); ns.buffer = noise(3, true);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(110, t); lp.frequency.exponentialRampToValueAtTime(520, t + dur);
+        const ng = c.createGain(); ng.gain.setValueAtTime(.0001, t); ng.gain.linearRampToValueAtTime(.15, t + dur * .95); ng.gain.exponentialRampToValueAtTime(.0006, t + dur + .25);
+        ns.connect(lp); lp.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + dur + .3);
       } catch (e) {}
     }
+    /* 落点：管风琴大和弦 + 低频冲击，靠混响拖尾 */
     function boom(){
       if (muted) return;
       const c = ensure(); if (!c) return;
-      try { if (c.state === 'suspended') c.resume(); const t = c.currentTime;
-        const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(92, t); o.frequency.exponentialRampToValueAtTime(30, t + 1.1);
-        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.55, t + .02); g.gain.exponentialRampToValueAtTime(.0008, t + 1.7);
-        o.connect(g); g.connect(master); o.start(t); o.stop(t + 1.8);
-        const ns = c.createBufferSource(); ns.buffer = noise(2, true);
-        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t); lp.frequency.exponentialRampToValueAtTime(70, t + 1.2);
-        const ng = c.createGain(); ng.gain.setValueAtTime(.0001, t); ng.gain.linearRampToValueAtTime(.48, t + .02); ng.gain.exponentialRampToValueAtTime(.0008, t + 1.35);
-        ns.connect(lp); lp.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 1.45);
+      try {
+        if (c.state === 'suspended') c.resume();
+        const t = c.currentTime;
+        if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
+        tickRate = 720;
+        const bus = c.createGain(); bus.gain.value = 1; bus.connect(master); bus.connect(rev);
+        [[36.71, .24], [73.42, .2], [110.0, .16], [146.83, .13], [174.61, .1], [220.0, .08]].forEach(([f, v]) => {
+          organVoice(bus, f, t, v, .04, .05, 3.0, 0, 0, 3.3);
+        });
+        const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(68, t); o.frequency.exponentialRampToValueAtTime(27, t + 1.5);
+        const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.55, t + .02); g.gain.exponentialRampToValueAtTime(.0006, t + 2.4);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.5);
       } catch (e) {}
     }
     function setMuted(m){ muted = !!m; try { localStorage.setItem('bhmute', muted ? '1' : '0'); } catch (e) {} if (master) master.gain.value = muted ? 0 : 1; if (muted) stopAmb(.25); }
