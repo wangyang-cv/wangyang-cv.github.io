@@ -733,9 +733,10 @@ void main(){
   const uRes = U('uRes'), uTime = U('uTime'), uFall = U('uFall'), uMouse = U('uMouse'), uIntro = U('uIntro');
   let perf = 1;
   function resize(){
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-    let w = innerWidth || 1, h = innerHeight || 1, s = dpr * (w < 700 ? .72 : 1) * perf;
-    if (w * s > 1700) s = 1700 / w;
+    const isMobile = (innerWidth || 1) < 700;
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 2 : 1.25);
+    let w = innerWidth || 1, h = innerHeight || 1, s = dpr * perf;
+    if (w * s > (isMobile ? 1100 : 1700)) s = (isMobile ? 1100 : 1700) / w;
     cv.width = Math.max(2, Math.round(w * s)); cv.height = Math.max(2, Math.round(h * s));
     gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(uRes, cv.width, cv.height);
   }
@@ -923,7 +924,12 @@ void main(){
     rafId = 0;
     if (S.stop || !fxOn || document.hidden) return;
     if (now - lastDraw < 15.5) { rafId = requestAnimationFrame(frame); return; }
-    if (flast) { fsum += now - flast; fr++; if (fr >= 20) { if (fsum / fr > 44 && perf > .45) { perf *= .78; resize(); } fr = 0; fsum = 0; } }
+    if (flast) { fsum += now - flast; fr++; if (fr >= 20) {
+      const avg = fsum / fr, floor = innerWidth < 700 ? .8 : .45;
+      if (avg > 44 && perf > floor) { perf = Math.max(floor, perf * .78); resize(); }
+      else if (avg < 26 && perf < 1) { perf = Math.min(1, perf * 1.1); resize(); }
+      fr = 0; fsum = 0;
+    } }
     flast = now; lastDraw = now;
     const t = (now - S.t0) / 1000;
     S.mx += (S.tx - S.mx) * .05; S.my += (S.ty - S.my) * .05;
