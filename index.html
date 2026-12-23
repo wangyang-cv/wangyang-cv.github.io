@@ -900,6 +900,12 @@ void main(){
       });
       return oscs;
     }
+    /* 在真实手势里调用：恢复 AudioContext，并播一个 1 帧静音源（iOS 需要真的播过声音才算解锁） */
+    function unlock(){
+      const c = ensure(); if (!c) return;
+      try { if (c.state === 'suspended') c.resume(); } catch (e) {}
+      try { const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) {}
+    }
     function startAmb(){
       if (muted) return;
       const c = ensure(); if (!c) return;
@@ -972,13 +978,13 @@ void main(){
       } catch (e) {}
     }
     function setMuted(m){ muted = !!m; try { localStorage.setItem('bhmute', muted ? '1' : '0'); } catch (e) {} if (master) master.gain.value = muted ? 0 : 1; if (muted) stopAmb(.25); }
-    return { startAmb, stopAmb, whoosh, boom, setMuted, isMuted: () => muted };
+    return { startAmb, stopAmb, whoosh, boom, setMuted, isMuted: () => muted, unlock, state: () => ctx ? ctx.state : 'none' };
   })();
   const sndBtn = document.getElementById('bhsnd');
   function sndLabel(){ if (sndBtn) sndBtn.textContent = AU.isMuted() ? '🔇 静音' : '🔊 音效'; }
   sndLabel();
   if (sndBtn) sndBtn.addEventListener('click', e => {
-    e.stopPropagation(); AU.setMuted(!AU.isMuted()); sndLabel();
+    e.stopPropagation(); AU.unlock(); AU.setMuted(!AU.isMuted()); sndLabel();
     if (!AU.isMuted() && !S.stop && !DBG) AU.startAmb();
   });
   if (DBG) { unlock(); (function d(){ render(DBG.t, DBG.f, 0, 0, 1); requestAnimationFrame(d); })(); return; }
@@ -993,7 +999,7 @@ void main(){
     setTimeout(() => { ov.remove(); unlock(); }, 430);
   }
   function dive(){
-    if (S.dive >= 0 || S.stop) return; if (!fxOn) setFx(true); S.dive = performance.now(); AU.startAmb(); AU.whoosh(S.dur);
+    if (S.dive >= 0 || S.stop) return; if (!fxOn) setFx(true); S.dive = performance.now(); AU.unlock(); AU.startAmb(); AU.whoosh(S.dur);
   }
   function flash(){
     S.stop = true; mark();
@@ -1046,10 +1052,18 @@ void main(){
   });
   addEventListener('pointermove', e => { S.tx = (e.clientX / innerWidth - .5) * 2; S.ty = -(e.clientY / innerHeight - .5) * 2; });
   addEventListener('wheel', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
-  addEventListener('touchmove', e => { if (!S.stop) { e.preventDefault(); dive(); } }, { passive: false });
+  let tx0 = 0, ty0 = 0;
+  addEventListener('touchstart', e => { const t = e.touches && e.touches[0]; if (t) { tx0 = t.clientX; ty0 = t.clientY; } }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (S.stop) return;
+    const t = e.touches && e.touches[0];
+    if (t && Math.abs(t.clientX - tx0) + Math.abs(t.clientY - ty0) < 14) return;   // 轻点的手指抖动不算滑动，否则 dive 会在 touchmove 里触发，声音解不了锁
+    e.preventDefault(); dive();
+  }, { passive: false });
   ov.addEventListener('click', e => { if (!e.target.closest('.bh-tr')) dive(); });
-  const wake = () => { if (!S.stop) AU.startAmb(); };
-  addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+  /* 浏览器禁止自动播放：任意一次真实手势（含 iOS 认可的 touchend / click）立刻解锁并起环境音 */
+  const wake = () => { if (S.stop) return; AU.unlock(); AU.startAmb(); };
+  ['pointerdown', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown'].forEach(ev => addEventListener(ev, wake, { capture: true, passive: true }));
   setTimeout(() => { if (!S.stop) AU.startAmb(); }, 60);
   addEventListener('keydown', e => { if (S.stop) return; if (e.key === 'm' || e.key === 'M') { setFx(!fxOn); return; } if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); dive(); } });
   const sk = document.getElementById('bhskip');
